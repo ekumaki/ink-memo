@@ -74,8 +74,11 @@ header{display:grid;gap:8px;padding-top:6px}
 .pt .unit{font-size:12px;font-weight:800;color:var(--muted);padding-left:4px}
 .sign{width:34px;height:34px;flex:none;border-radius:10px;border:0;background:var(--line);font-weight:800;font-size:17px}
 .sign[aria-pressed="true"]{background:var(--pink);color:#fff}
-.diff{font-size:12px;font-weight:800;min-height:1.2em}
+.diff{font-size:12px;font-weight:800;min-height:1.6em}
 .diff.up{color:var(--green)} .diff.down{color:var(--pink)}
+.pt label i{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--rc);margin-right:6px}
+.oldxp{font-size:12px;color:var(--muted);margin:0 0 10px}
+.oldxp[hidden]{display:none}
 
 /* ルール */
 .rules{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:14px}
@@ -129,7 +132,8 @@ pre.preview{margin:10px 0 0;white-space:pre-wrap;font-family:var(--f-body);font-
 .hist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .hist li button{width:100%;display:grid;grid-template-columns:78px 1fr auto;gap:8px;align-items:center;text-align:left;border:0;background:var(--bg);border-radius:14px;padding:10px 12px;font-size:13px}
 .hist .hd{font-weight:800}
-.hist .hs{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hist .hs{color:var(--muted);min-width:0;line-height:1.5}
+.hist .hs span{white-space:nowrap}
 .hist .hr{font-family:var(--f-display);font-size:15px}
 .hist li.cur button{outline:2px solid var(--yellow)}
 
@@ -158,24 +162,14 @@ pre.preview{margin:10px 0 0;white-space:pre-wrap;font-family:var(--f-body);font-
   </header>
 
   <section class="card" aria-labelledby="h-points">
-    <h2 id="h-points"><span class="dot" style="background:var(--cyan)"></span>ポイント<span class="hint">終わったときの数字</span></h2>
-    <div class="points">
-      <div class="pt">
-        <label for="udemae">ウデマエpt</label>
-        <div class="box">
-          <button class="sign" id="ud-sign" aria-pressed="false" aria-label="マイナスにする">±</button>
-          <input id="udemae" type="text" inputmode="numeric" autocomplete="off" placeholder="0">
-          <span class="unit">pt</span>
-        </div>
-        <div class="diff num" id="ud-diff"></div>
+    <h2 id="h-points"><span class="dot" style="background:var(--cyan)"></span>ウデマエポイント<span class="hint">終わったときの数字</span></h2>
+    <div class="pt">
+      <div class="box">
+        <button class="sign" id="ud-sign" aria-pressed="false" aria-label="マイナスにする">±</button>
+        <input id="udemae" type="text" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="ウデマエポイント">
+        <span class="unit">pt</span>
       </div>
-      <div class="pt">
-        <label for="xp">XP</label>
-        <div class="box">
-          <input id="xp" type="text" inputmode="decimal" autocomplete="off" placeholder="0.0">
-        </div>
-        <div class="diff num" id="xp-diff"></div>
-      </div>
+      <div class="diff num" id="ud-diff"></div>
     </div>
   </section>
 
@@ -191,6 +185,12 @@ pre.preview{margin:10px 0 0;white-space:pre-wrap;font-family:var(--f-body);font-
       <button id="win-minus">勝ちを −1</button>
       <button id="lose-minus">負けを −1</button>
     </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-xp">
+    <h2 id="h-xp"><span class="dot" style="background:var(--purple)"></span>XP<span class="hint">遊んだルールだけでOK</span></h2>
+    <p class="oldxp num" id="old-xp" hidden></p>
+    <div class="points" id="xps"></div>
   </section>
 
   <section class="card" aria-labelledby="h-sum">
@@ -228,6 +228,7 @@ const RULES = [
   { id:'ホコ',     short:'ホコ',     color:'#FF3EA5' },
   { id:'アサリ',   short:'アサリ',   color:'#E8FF3A' },
 ];
+const XRULES = RULES.filter(r => r.id !== 'ナワバリ'); // Xマッチのルール
 const ICONS = {
   'ナワバリ':'<path d="M4 18c2-6 6-9 10-9 2 0 3-2 2-4 3 1 5 4 4 7 2 1 3 3 2 6z" fill="currentColor"/>',
   'エリア':'<rect x="5" y="5" width="18" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="5 3"/><circle cx="14" cy="14" r="4" fill="currentColor"/>',
@@ -260,12 +261,19 @@ function flashSaved(){
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
 let cur = gameToday();
-const day = (k = cur) => store.days[k] || { udemae:null, xp:null, rules:{} };
+const day = (k = cur) => store.days[k] || { udemae:null, xps:{}, rules:{} };
+// XP は xps にルールごとに持つ。xp は 1 つの数字で記録していた頃の値で、消さずに残す
+const xpOf = (d, id) => d.xps && d.xps[id] != null ? d.xps[id] : null;
+const hasXps = d => XRULES.some(r => xpOf(d, r.id) != null);
+function xpList(d){
+  if (hasXps(d)) return XRULES.filter(r => xpOf(d, r.id) != null).map(r => `${r.id} ${xpOf(d, r.id).toFixed(1)}`);
+  return d.xp != null ? [d.xp.toFixed(1)] : [];
+}
 function edit(fn){
   const d = JSON.parse(JSON.stringify(day()));
   fn(d);
   d.updatedAt = new Date().toISOString();
-  const empty = d.udemae == null && d.xp == null && !Object.values(d.rules).some(r => r.w || r.l);
+  const empty = d.udemae == null && d.xp == null && !hasXps(d) && !Object.values(d.rules).some(r => r.w || r.l);
   if (empty) delete store.days[cur]; else store.days[cur] = d;
   save();
 }
@@ -328,10 +336,12 @@ function parseNum(v, allowDecimal){
   const n = allowDecimal ? parseFloat(s) : parseInt(s, 10);
   return Number.isFinite(n) ? n : null;
 }
-function prevValue(field){
-  const keys = Object.keys(store.days).filter(k => k < cur && store.days[k][field] != null).sort();
-  return keys.length ? store.days[keys[keys.length - 1]][field] : null;
+function prevValue(get){
+  const keys = Object.keys(store.days).filter(k => k < cur && get(store.days[k]) != null).sort();
+  return keys.length ? get(store.days[keys[keys.length - 1]]) : null;
 }
+const prevUdemae = () => prevValue(d => d.udemae);
+const prevXp = id => prevValue(d => xpOf(d, id));
 function diffText(el, now, before, digits){
   el.className = 'diff num';
   if (now == null || before == null){ el.textContent = ''; return; }
@@ -380,7 +390,7 @@ function renderTable(){
 function reportText(k = cur){
   const d = day(k), t = totals(d), lines = [`【インクメモ ${k}】`];
   lines.push(`ウデマエ: ${d.udemae != null ? d.udemae + 'pt' : '-'}`);
-  lines.push(`XP: ${d.xp != null ? d.xp.toFixed(1) : '-'}`);
+  lines.push(`XP: ${xpList(d).join(' / ') || '-'}`);
   RULES.forEach(r => { const x = d.rules[r.id]; if (x && (x.w || x.l)) lines.push(`${r.id}: ${x.w || 0}勝${x.l || 0}敗`); });
   lines.push(`合計: ${t.w}勝${t.l}敗（${rate(t.w, t.l)}）`);
   return lines.join('\n');
@@ -393,19 +403,29 @@ function setSign(on){
 }
 function renderPoints(){
   const d = day();
-  const ud = $('udemae'), xp = $('xp');
+  const ud = $('udemae');
   if (document.activeElement !== ud) ud.value = d.udemae != null ? Math.abs(d.udemae) : '';
   if (document.activeElement !== ud) setSign(d.udemae != null && d.udemae < 0);
-  if (document.activeElement !== xp) xp.value = d.xp != null ? d.xp : '';
-  diffText($('ud-diff'), d.udemae, prevValue('udemae'), 0);
-  diffText($('xp-diff'), d.xp, prevValue('xp'), 1);
+  diffText($('ud-diff'), d.udemae, prevUdemae(), 0);
+  XRULES.forEach((r, i) => {
+    const el = $('xp-' + i), v = xpOf(d, r.id);
+    if (document.activeElement !== el) el.value = v != null ? v : '';
+    diffText($(`xp-${i}-diff`), v, prevXp(r.id), 1);
+  });
+  renderOldXp();
+}
+function renderOldXp(){
+  const d = day(), show = d.xp != null && !hasXps(d);
+  $('old-xp').hidden = !show;
+  $('old-xp').textContent = show ? `前の形式の記録: ${d.xp.toFixed(1)}（ルール未指定）。ルールの欄に入れ直せます` : '';
 }
 function renderHist(){
   const keys = Object.keys(store.days).sort().reverse().slice(0, 30);
   if (!keys.length){ $('hist').innerHTML = '<li class="empty">記録した日がここに並びます。</li>'; return; }
   $('hist').innerHTML = keys.map(k => {
     const d = store.days[k], t = totals(d);
-    const sub = [d.udemae != null ? d.udemae + 'pt' : '', d.xp != null ? 'XP' + d.xp.toFixed(1) : ''].filter(Boolean).join(' / ') || '—';
+    const xl = xpList(d);
+    const sub = [d.udemae != null ? d.udemae + 'pt' : '', ...xl.map((x, i) => (i ? '' : 'XP ') + x)].filter(Boolean).map(x => `<span>${x}</span>`).join(' / ') || '—';
     return `<li class="${k === cur ? 'cur' : ''}"><button data-day="${k}"><span class="hd num">${mdw(k)}</span><span class="hs num">${sub}</span><span class="hr num">${t.w}-${t.l}</span></button></li>`;
   }).join('');
 }
@@ -448,26 +468,36 @@ function commitUdemae(){
   let n = parseNum($('udemae').value, false);
   if (n != null){ n = Math.abs(n) * ($('ud-sign').getAttribute('aria-pressed') === 'true' ? -1 : 1); }
   edit(d => { d.udemae = n; });
-  diffText($('ud-diff'), n, prevValue('udemae'), 0);
+  diffText($('ud-diff'), n, prevUdemae(), 0);
   $('preview').textContent = reportText(); renderHist();
 }
-function commitXp(){
-  const n = parseNum($('xp').value, true);
-  edit(d => { d.xp = n != null ? Math.round(n * 10) / 10 : null; });
-  diffText($('xp-diff'), day().xp, prevValue('xp'), 1);
+function commitXp(i){
+  const id = XRULES[i].id, n = parseNum($('xp-' + i).value, true);
+  edit(d => {
+    d.xps = d.xps || {};
+    if (n != null) d.xps[id] = Math.round(n * 10) / 10; else delete d.xps[id];
+  });
+  diffText($(`xp-${i}-diff`), xpOf(day(), id), prevXp(id), 1);
+  renderOldXp();
   $('preview').textContent = reportText(); renderHist();
 }
+$('xps').innerHTML = XRULES.map((r, i) => `<div class="pt" style="--rc:${r.color}">
+  <label for="xp-${i}"><i></i>${r.id}</label>
+  <div class="box"><input id="xp-${i}" type="text" inputmode="decimal" autocomplete="off" placeholder="0.0"></div>
+  <div class="diff num" id="xp-${i}-diff"></div></div>`).join('');
 $('udemae').addEventListener('input', e => {
   if (/^[\s]*[-−ー－]/.test(e.target.value)){ setSign(true); e.target.value = e.target.value.replace(/[-−ー－]/g, ''); }
   commitUdemae();
 });
-$('xp').addEventListener('input', commitXp);
+XRULES.forEach((r, i) => $('xp-' + i).addEventListener('input', () => commitXp(i)));
 $('ud-sign').addEventListener('click', () => {
   setSign($('ud-sign').getAttribute('aria-pressed') !== 'true');
   commitUdemae();
 });
-[$('udemae'), $('xp')].forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') el.blur(); }));
-[$('udemae'), $('xp')].forEach(el => el.addEventListener('blur', renderPoints));
+[$('udemae'), ...XRULES.map((r, i) => $('xp-' + i))].forEach(el => {
+  el.addEventListener('keydown', e => { if (e.key === 'Enter') el.blur(); });
+  el.addEventListener('blur', renderPoints);
+});
 
 function go(k){ cur = k; renderAll(); window.scrollTo({ top:0, behavior:'smooth' }); }
 $('prev').addEventListener('click', () => go(addDays(cur, -1)));
